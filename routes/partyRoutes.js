@@ -1,37 +1,12 @@
 const router = require("express").Router();
-const jwt = require("jsonwebtoken");
 const multer = require("multer");
 const auth = require("../middleware/auth");
 const Party = require("../models/party");
-const User = require("../models/user");
 
 const diskStorage = require("../helpers/fileStorage");
 const upload = multer({ storage: diskStorage });
 const getUserByToken = require("../helpers/userByToken");
 
-router.get("/:id", auth, async (req, res) => {
-  try {
-    const token = req.header("authorization");
-    if (!token) {
-      return res.status(401).json({ error: "Token is required." });
-    }
-    const userId = getUserByToken(token);
-    const id = req.params.id;
-    const party = await Party.find({ _id: id });
-    console.log(party);
-    if (party.length === 0) {
-      throw new Error("Party not exists.");
-    } else if (!party.privacy) {
-      res.status(200).json({ result: { party } });
-    } else if (party.userId === userId.toString()) {
-      res.status(200).json({ result: { party } });
-    } else {
-      throw new Error("Party private.");
-    }
-  } catch (error) {
-    res.status(400).json({ error: error.message });
-  }
-});
 router.post(
   "/",
   auth,
@@ -71,10 +46,7 @@ router.post(
         privacy,
         userId: user._id.toString(),
       });
-      const newParty = party.save();
-      if (!newParty) {
-        throw new Error("Party not saved.");
-      }
+      await party.save();
       res.status(200).json({ result: { party } });
     } catch (error) {
       res.status(400).json({ error: error.message });
@@ -109,6 +81,21 @@ router.get("/byUser", auth, async (req, res) => {
     res.status(400).json({ error: error.message });
   }
 });
+router.get("/:id", auth, async (req, res) => {
+  try {
+    const user = await getUserByToken(req.header("authorization"));
+    const party = await Party.findById(req.params.id);
+    if (!party) {
+      throw new Error("Party not exists.");
+    }
+    if (party.privacy && !user._id.equals(party.userId)) {
+      throw new Error("Party private.");
+    }
+    res.status(200).json({ result: { party } });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
 router.put("/", auth, upload.fields([{ name: "photos" }]), async (req, res) => {
   try {
     const token = req.header("authorization");
@@ -116,9 +103,10 @@ router.put("/", auth, upload.fields([{ name: "photos" }]), async (req, res) => {
       return res.status(401).json({ error: "Token is required." });
     }
     const user = await getUserByToken(token);
-    const userIdToken = user._id;
-    const { userId, description, partyDate, partyId, title, privacy } =
-      req.body;
+    const { description, partyDate, partyId, title, privacy } = req.body;
+    if (!partyId) {
+      throw new Error("partyId cannot be null.");
+    }
     if (!description || !title || !partyDate) {
       throw new Error(
         "The description, title and/or date fields cannot be null."
@@ -129,8 +117,12 @@ router.put("/", auth, upload.fields([{ name: "photos" }]), async (req, res) => {
     if (req.files) {
       files = req.files.photos;
     }
-    if (userId !== userIdToken.toString()) {
-      return res.status(401).json({
+    const existing = await Party.findById(partyId);
+    if (!existing) {
+      return res.status(404).json({ error: "Party not found." });
+    }
+    if (!user._id.equals(existing.userId)) {
+      return res.status(403).json({
         error: "User does not have permission to change this party.",
       });
     }
@@ -141,9 +133,15 @@ router.put("/", auth, upload.fields([{ name: "photos" }]), async (req, res) => {
     }
 
     const party = await Party.findOneAndUpdate(
-      { _id: party_id },
-      { title, description, privacy, photos },
-      { new: true }
+      { _id: partyId },
+      {
+        title,
+        description,
+        partyDate,
+        privacy,
+        ...(photos.length > 0 && { photos }),
+      },
+      { returnDocument: "after" }
     );
     res.status(200).json({ result: { party } });
   } catch (error) {

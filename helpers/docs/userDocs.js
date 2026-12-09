@@ -110,3 +110,27 @@
  *       404:
  *         description: User not found
  */
+
+/**
+ * @swagger
+ * /api/v1/user/{id}:
+ *   delete:
+ *     summary: Delete the authenticated user and all of their parties
+ *     tags: [User]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         description: User ID to delete (must match the token's user)
+ *         schema:
+ *           type: string
+ *     responses:
+ *       202:
+ *         description: User deleted successfully
+ *       403:
+ *         description: User does not have permission to delete this user
+ *       404:
+ *         description: User not found
+ *       500:
+ *         description: Internal server error
+ */
